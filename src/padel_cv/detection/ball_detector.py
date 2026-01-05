@@ -1,10 +1,10 @@
 """
-Ball detection using TrackNetV4 architecture.
+Ball detection using TrackNet V2 architecture.
 
-TrackNetV4 is a motion-aware CNN for ball tracking in sports videos.
-Architecture inspired by the original TrackNetV4 paper, rewritten from scratch.
+TrackNet V2 is a U-Net based CNN for ball tracking in sports videos.
+Architecture rewritten from scratch, inspired by padel_analytics implementation.
 
-Reference: "TrackNetV4: Enhancing Fast Sports Object Tracking with Motion Attention Maps"
+Reference: TrackNet - A Deep Learning Network for Tracking High-speed Objects
 """
 
 import torch
@@ -16,344 +16,263 @@ from typing import List, Tuple, Optional
 from pathlib import Path
 
 
-class DoubleConv(nn.Module):
+class Conv2DBlock(nn.Module):
     """
-    Double convolution block: Conv -> ReLU -> Conv -> ReLU.
+    Conv2D + BatchNorm + ReLU block.
 
-    Standard building block used throughout the encoder.
+    Standard building block for TrackNet encoder/decoder.
     """
 
     def __init__(self, in_channels: int, out_channels: int):
         super().__init__()
-        self.double_conv = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True)
-        )
+        self.conv = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding='same', bias=False)
+        self.bn = nn.BatchNorm2d(out_channels)
+        self.relu = nn.ReLU()
 
     def forward(self, x):
-        return self.double_conv(x)
+        x = self.conv(x)
+        x = self.bn(x)
+        x = self.relu(x)
+        return x
+
+
+class DoubleConv(nn.Module):
+    """
+    Double convolution block: Conv2DBlock x 2.
+
+    Used in early encoder and late decoder layers.
+    """
+
+    def __init__(self, in_channels: int, out_channels: int):
+        super().__init__()
+        self.conv_1 = Conv2DBlock(in_channels, out_channels)
+        self.conv_2 = Conv2DBlock(out_channels, out_channels)
+
+    def forward(self, x):
+        x = self.conv_1(x)
+        x = self.conv_2(x)
+        return x
 
 
 class TripleConv(nn.Module):
     """
-    Triple convolution block: Conv -> ReLU -> Conv -> ReLU -> Conv -> ReLU.
+    Triple convolution block: Conv2DBlock x 3.
 
-    Used in deeper layers for more complex feature extraction.
+    Used in deeper encoder layers and bottleneck.
     """
 
     def __init__(self, in_channels: int, out_channels: int):
         super().__init__()
-        self.triple_conv = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True),
-            nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1),
-            nn.ReLU(inplace=True)
-        )
+        self.conv_1 = Conv2DBlock(in_channels, out_channels)
+        self.conv_2 = Conv2DBlock(out_channels, out_channels)
+        self.conv_3 = Conv2DBlock(out_channels, out_channels)
 
     def forward(self, x):
-        return self.triple_conv(x)
+        x = self.conv_1(x)
+        x = self.conv_2(x)
+        x = self.conv_3(x)
+        return x
 
 
-class MotionPromptLayer(nn.Module):
+class TrackNetV2(nn.Module):
     """
-    Motion prompt layer for generating attention maps.
-
-    Computes motion between frames using power normalization to create
-    attention maps that highlight regions with significant movement.
-
-    Args:
-        power: Power for normalization (default: 2.0)
-    """
-
-    def __init__(self, power: float = 2.0):
-        super().__init__()
-        self.power = power
-
-    def forward(self, frames: torch.Tensor) -> torch.Tensor:
-        """
-        Generate motion attention map from 3-frame sequence.
-
-        Args:
-            frames: Input tensor of shape (B, 9, H, W) representing 3 RGB frames
-
-        Returns:
-            Attention map of shape (B, 1, H, W)
-        """
-        # Split into 3 frames (each 3 channels)
-        frame1 = frames[:, 0:3, :, :]   # Previous-previous frame
-        frame2 = frames[:, 3:6, :, :]   # Previous frame
-        frame3 = frames[:, 6:9, :, :]   # Current frame
-
-        # Calculate motion between consecutive frames
-        motion_12 = torch.abs(frame2 - frame1)
-        motion_23 = torch.abs(frame3 - frame2)
-
-        # Average across RGB channels
-        motion_12 = torch.mean(motion_12, dim=1, keepdim=True)
-        motion_23 = torch.mean(motion_23, dim=1, keepdim=True)
-
-        # Combine motions
-        motion = motion_12 + motion_23
-
-        # Power normalization
-        motion_normalized = torch.pow(motion, self.power)
-
-        # Normalize to [0, 1]
-        motion_max = torch.amax(motion_normalized, dim=(2, 3), keepdim=True)
-        motion_min = torch.amin(motion_normalized, dim=(2, 3), keepdim=True)
-
-        attention = (motion_normalized - motion_min) / (motion_max - motion_min + 1e-8)
-
-        return attention
-
-
-class FusionLayerTypeA(nn.Module):
-    """
-    Fusion Layer Type A: Apply attention to frames 1 and 2.
-
-    Enhances the first two frames with motion attention before concatenation.
-    """
-
-    def __init__(self):
-        super().__init__()
-
-    def forward(self, frames: torch.Tensor, attention: torch.Tensor) -> torch.Tensor:
-        """
-        Apply attention-based fusion.
-
-        Args:
-            frames: Input frames (B, 9, H, W)
-            attention: Attention map (B, 1, H, W)
-
-        Returns:
-            Fused frames (B, 9, H, W)
-        """
-        # Split into 3 frames
-        frame1 = frames[:, 0:3, :, :]
-        frame2 = frames[:, 3:6, :, :]
-        frame3 = frames[:, 6:9, :, :]
-
-        # Apply attention to first two frames
-        frame1_attended = frame1 * attention
-        frame2_attended = frame2 * attention
-
-        # Concatenate back
-        fused = torch.cat([frame1_attended, frame2_attended, frame3], dim=1)
-
-        return fused
-
-
-class FusionLayerTypeB(nn.Module):
-    """
-    Fusion Layer Type B: Apply averaged attention to middle frame.
-
-    Applies smoothed attention to the middle frame only.
-    """
-
-    def __init__(self):
-        super().__init__()
-
-    def forward(self, frames: torch.Tensor, attention: torch.Tensor) -> torch.Tensor:
-        """
-        Apply attention-based fusion.
-
-        Args:
-            frames: Input frames (B, 9, H, W)
-            attention: Attention map (B, 1, H, W)
-
-        Returns:
-            Fused frames (B, 9, H, W)
-        """
-        # Split into 3 frames
-        frame1 = frames[:, 0:3, :, :]
-        frame2 = frames[:, 3:6, :, :]
-        frame3 = frames[:, 6:9, :, :]
-
-        # Average attention (smooth)
-        attention_avg = F.avg_pool2d(attention, kernel_size=3, stride=1, padding=1)
-
-        # Apply attention to middle frame only
-        frame2_attended = frame2 * attention_avg
-
-        # Concatenate back
-        fused = torch.cat([frame1, frame2_attended, frame3], dim=1)
-
-        return fused
-
-
-class TrackNetV4(nn.Module):
-    """
-    TrackNetV4: 24-layer CNN with motion attention for ball tracking.
+    TrackNet V2: U-Net based ball tracking network.
 
     Architecture:
-        - Encoder: 4 levels with double/triple conv blocks
-        - Motion attention: MotionPromptLayer + FusionLayer
-        - Decoder: 4 levels with upsampling and skip connections
-        - Output: 3-channel heatmap (prev, current, next frame predictions)
+        - Encoder: 3 levels with double/triple conv blocks and max pooling
+        - Bottleneck: Triple conv block
+        - Decoder: 3 levels with upsampling and skip connections
+        - Output: Multi-frame heatmap predictions
 
     Args:
-        fusion_type: "TypeA" or "TypeB" for fusion strategy
-        in_channels: Input channels (default: 9 for 3 RGB frames)
-        out_channels: Output channels (default: 3 for heatmaps)
+        in_channels: Input channels (e.g., 27 for 8 frames + background in concat mode)
+        out_channels: Output channels (number of frames to predict, typically 8)
+
+    Input shape: (batch, in_channels, 288, 512)
+    Output shape: (batch, out_channels, 288, 512)
     """
 
-    def __init__(self, fusion_type: str = "TypeA", in_channels: int = 9, out_channels: int = 3):
+    def __init__(self, in_channels: int = 27, out_channels: int = 8):
         super().__init__()
 
-        if fusion_type not in ["TypeA", "TypeB"]:
-            raise ValueError("fusion_type must be 'TypeA' or 'TypeB'")
-
-        self.fusion_type = fusion_type
-
-        # Motion attention components
-        self.motion_prompt = MotionPromptLayer(power=2.0)
-
-        if fusion_type == "TypeA":
-            self.fusion = FusionLayerTypeA()
-        else:
-            self.fusion = FusionLayerTypeB()
-
         # Encoder (downsampling path)
-        self.enc1 = DoubleConv(in_channels, 64)
-        self.pool1 = nn.MaxPool2d(2)
+        self.down_block_1 = DoubleConv(in_channels, 64)
+        self.pool1 = nn.MaxPool2d(kernel_size=2, stride=2)
 
-        self.enc2 = DoubleConv(64, 128)
-        self.pool2 = nn.MaxPool2d(2)
+        self.down_block_2 = DoubleConv(64, 128)
+        self.pool2 = nn.MaxPool2d(kernel_size=2, stride=2)
 
-        self.enc3 = TripleConv(128, 256)
-        self.pool3 = nn.MaxPool2d(2)
-
-        self.enc4 = TripleConv(256, 512)
-        self.pool4 = nn.MaxPool2d(2)
+        self.down_block_3 = TripleConv(128, 256)
+        self.pool3 = nn.MaxPool2d(kernel_size=2, stride=2)
 
         # Bottleneck
-        self.bottleneck = TripleConv(512, 1024)
+        self.bottleneck = TripleConv(256, 512)
 
         # Decoder (upsampling path)
-        self.up4 = nn.ConvTranspose2d(1024, 512, kernel_size=2, stride=2)
-        self.dec4 = TripleConv(1024, 512)  # 512 from up + 512 from skip
+        self.up1 = nn.Upsample(scale_factor=2, mode='nearest')
+        self.up_block_1 = TripleConv(768, 256)  # 512 from up + 256 from skip
 
-        self.up3 = nn.ConvTranspose2d(512, 256, kernel_size=2, stride=2)
-        self.dec3 = TripleConv(512, 256)   # 256 from up + 256 from skip
+        self.up2 = nn.Upsample(scale_factor=2, mode='nearest')
+        self.up_block_2 = DoubleConv(384, 128)  # 256 from up + 128 from skip
 
-        self.up2 = nn.ConvTranspose2d(256, 128, kernel_size=2, stride=2)
-        self.dec2 = DoubleConv(256, 128)   # 128 from up + 128 from skip
-
-        self.up1 = nn.ConvTranspose2d(128, 64, kernel_size=2, stride=2)
-        self.dec1 = DoubleConv(128, 64)    # 64 from up + 64 from skip
+        self.up3 = nn.Upsample(scale_factor=2, mode='nearest')
+        self.up_block_3 = DoubleConv(192, 64)   # 128 from up + 64 from skip
 
         # Output layer
-        self.out = nn.Conv2d(64, out_channels, kernel_size=1)
+        self.predictor = nn.Conv2d(64, out_channels, kernel_size=1)
         self.sigmoid = nn.Sigmoid()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
-        Forward pass through TrackNetV4.
+        Forward pass through TrackNetV2.
 
         Args:
-            x: Input tensor of shape (B, 9, H, W) - 3 RGB frames concatenated
+            x: Input tensor of shape (B, in_channels, H, W)
 
         Returns:
-            Output heatmaps of shape (B, 3, H, W)
+            Output heatmaps of shape (B, out_channels, H, W)
         """
-        # Generate motion attention
-        attention = self.motion_prompt(x)
-
-        # Apply fusion
-        x_fused = self.fusion(x, attention)
-
         # Encoder path with skip connections
-        enc1 = self.enc1(x_fused)
-        x = self.pool1(enc1)
+        x1 = self.down_block_1(x)        # (B, 64, 288, 512)
+        x = self.pool1(x1)               # (B, 64, 144, 256)
 
-        enc2 = self.enc2(x)
-        x = self.pool2(enc2)
+        x2 = self.down_block_2(x)        # (B, 128, 144, 256)
+        x = self.pool2(x2)               # (B, 128, 72, 128)
 
-        enc3 = self.enc3(x)
-        x = self.pool3(enc3)
-
-        enc4 = self.enc4(x)
-        x = self.pool4(enc4)
+        x3 = self.down_block_3(x)        # (B, 256, 72, 128)
+        x = self.pool3(x3)               # (B, 256, 36, 64)
 
         # Bottleneck
-        x = self.bottleneck(x)
+        x = self.bottleneck(x)           # (B, 512, 36, 64)
 
         # Decoder path with skip connections
-        x = self.up4(x)
-        x = torch.cat([x, enc4], dim=1)
-        x = self.dec4(x)
+        x = self.up1(x)                  # (B, 512, 72, 128)
+        x = torch.cat([x, x3], dim=1)    # (B, 768, 72, 128)
+        x = self.up_block_1(x)           # (B, 256, 72, 128)
 
-        x = self.up3(x)
-        x = torch.cat([x, enc3], dim=1)
-        x = self.dec3(x)
+        x = self.up2(x)                  # (B, 256, 144, 256)
+        x = torch.cat([x, x2], dim=1)    # (B, 384, 144, 256)
+        x = self.up_block_2(x)           # (B, 128, 144, 256)
 
-        x = self.up2(x)
-        x = torch.cat([x, enc2], dim=1)
-        x = self.dec2(x)
-
-        x = self.up1(x)
-        x = torch.cat([x, enc1], dim=1)
-        x = self.dec1(x)
+        x = self.up3(x)                  # (B, 128, 288, 512)
+        x = torch.cat([x, x1], dim=1)    # (B, 192, 288, 512)
+        x = self.up_block_3(x)           # (B, 64, 288, 512)
 
         # Output
-        x = self.out(x)
-        x = self.sigmoid(x)
+        x = self.predictor(x)            # (B, out_channels, 288, 512)
+        x = self.sigmoid(x)              # (B, out_channels, 288, 512)
 
         return x
 
 
 class BallDetector:
     """
-    Ball detector wrapper for TrackNetV4 model.
+    Ball detector wrapper for TrackNetV2 model.
 
     Handles model initialization, preprocessing, inference, and postprocessing.
+    Uses 8-frame sequences with background subtraction for improved accuracy.
 
     Args:
         model_path: Path to trained model weights (.pth file)
-        model_type: "TypeA" or "TypeB" for fusion type
         device: "cuda" or "cpu"
         confidence_threshold: Minimum confidence for ball detection
+        seq_len: Number of frames in sequence (default: 8)
+        bg_mode: Background mode - "concat" adds background as extra frames
 
     Example:
-        >>> detector = BallDetector("models/tracknetv4_typeA.pth")
-        >>> positions = detector.detect_batch(frame_triplets)
+        >>> detector = BallDetector("models/tracknet_v2.pth")
+        >>> # Prepare 8-frame sequence
+        >>> frames = [frame0, frame1, ..., frame7]
+        >>> position = detector.detect_sequence(frames)
     """
 
     def __init__(self,
                  model_path: str,
-                 model_type: str = "TypeA",
                  device: str = "cuda",
-                 confidence_threshold: float = 0.5):
+                 confidence_threshold: float = 0.5,
+                 seq_len: int = 8,
+                 bg_mode: str = "concat"):
 
         self.device = torch.device(device if torch.cuda.is_available() else "cpu")
-        self.model_type = model_type
         self.confidence_threshold = confidence_threshold
+        self.seq_len = seq_len
+        self.bg_mode = bg_mode
         self.input_size = (288, 512)  # Height, Width
 
+        # Calculate input channels based on background mode
+        if bg_mode == "concat":
+            in_channels = seq_len * 3 + 3  # RGB frames + background
+        elif bg_mode == "subtract":
+            in_channels = seq_len  # Difference frames only
+        elif bg_mode == "subtract_concat":
+            in_channels = seq_len * 4  # RGB + difference
+        else:
+            in_channels = seq_len * 3  # RGB only
+
         # Build model
-        self.model = TrackNetV4(fusion_type=model_type, in_channels=9, out_channels=3)
+        self.model = TrackNetV2(in_channels=in_channels, out_channels=seq_len)
 
         # Load weights
         if Path(model_path).exists():
             checkpoint = torch.load(model_path, map_location=self.device)
 
             # Handle different checkpoint formats
-            if isinstance(checkpoint, dict) and 'model_state_dict' in checkpoint:
-                self.model.load_state_dict(checkpoint['model_state_dict'])
-            elif isinstance(checkpoint, dict) and 'state_dict' in checkpoint:
-                self.model.load_state_dict(checkpoint['state_dict'])
+            if isinstance(checkpoint, dict):
+                if 'model' in checkpoint:
+                    self.model.load_state_dict(checkpoint['model'])
+                elif 'model_state_dict' in checkpoint:
+                    self.model.load_state_dict(checkpoint['model_state_dict'])
+                elif 'state_dict' in checkpoint:
+                    self.model.load_state_dict(checkpoint['state_dict'])
+                else:
+                    self.model.load_state_dict(checkpoint)
             else:
                 self.model.load_state_dict(checkpoint)
+
+            print(f"Loaded TrackNetV2 weights from {model_path}")
         else:
             print(f"Warning: Model weights not found at {model_path}")
             print("Model initialized with random weights")
 
         self.model.to(self.device)
         self.model.eval()
+
+        # Background image (computed from video)
+        self.background: Optional[np.ndarray] = None
+
+    def set_background(self, background: np.ndarray):
+        """
+        Set background image for background subtraction.
+
+        Args:
+            background: Background image (H, W, 3) in BGR format
+        """
+        self.background = background
+
+    def compute_background(self, frames: List[np.ndarray], max_samples: int = 100) -> np.ndarray:
+        """
+        Compute median background from video frames.
+
+        Args:
+            frames: List of video frames
+            max_samples: Maximum number of frames to use
+
+        Returns:
+            Background image
+        """
+        # Sample frames evenly
+        step = max(1, len(frames) // max_samples)
+        sampled_frames = frames[::step][:max_samples]
+
+        # Resize frames
+        resized = [cv2.resize(f, (self.input_size[1], self.input_size[0]))
+                   for f in sampled_frames]
+
+        # Compute median
+        background = np.median(resized, axis=0).astype(np.uint8)
+        self.background = background
+
+        return background
 
     def preprocess_frame(self, frame: np.ndarray) -> np.ndarray:
         """
@@ -379,32 +298,32 @@ class BallDetector:
 
         return transposed
 
-    def preprocess_batch(self,
-                        frame_triplets: List[Tuple[np.ndarray, np.ndarray, np.ndarray]]
-                        ) -> torch.Tensor:
+    def preprocess_sequence(self, frames: List[np.ndarray]) -> torch.Tensor:
         """
-        Preprocess batch of frame triplets.
+        Preprocess sequence of frames for model input.
 
         Args:
-            frame_triplets: List of (prev_prev, prev, current) frame tuples
+            frames: List of 8 consecutive frames
 
         Returns:
-            Batch tensor of shape (B, 9, 288, 512)
+            Tensor of shape (1, in_channels, 288, 512)
         """
-        batch = []
+        if len(frames) != self.seq_len:
+            raise ValueError(f"Expected {self.seq_len} frames, got {len(frames)}")
 
-        for prev_prev, prev, current in frame_triplets:
-            # Preprocess each frame
-            pp = self.preprocess_frame(prev_prev)
-            p = self.preprocess_frame(prev)
-            c = self.preprocess_frame(current)
+        # Preprocess each frame
+        processed_frames = [self.preprocess_frame(f) for f in frames]
 
-            # Concatenate along channel dimension: (9, 288, 512)
-            combined = np.concatenate([pp, p, c], axis=0)
-            batch.append(combined)
+        if self.bg_mode == "concat" and self.background is not None:
+            # Add background as additional frames
+            bg_processed = self.preprocess_frame(self.background)
+            combined = np.concatenate(processed_frames + [bg_processed], axis=0)
+        else:
+            # Just concatenate frames
+            combined = np.concatenate(processed_frames, axis=0)
 
-        # Convert to tensor
-        batch_tensor = torch.FloatTensor(np.array(batch)).to(self.device)
+        # Add batch dimension and convert to tensor
+        batch_tensor = torch.FloatTensor(combined).unsqueeze(0).to(self.device)
 
         return batch_tensor
 
@@ -440,67 +359,125 @@ class BallDetector:
 
         return (x_original, y_original)
 
-    def detect_batch(self,
-                    frame_triplets: List[Tuple[np.ndarray, np.ndarray, np.ndarray]]
-                    ) -> List[Optional[Tuple[int, int]]]:
+    def detect_sequence(self, frames: List[np.ndarray]) -> List[Optional[Tuple[int, int]]]:
         """
-        Detect ball in batch of frame triplets.
+        Detect ball in sequence of frames.
 
         Args:
-            frame_triplets: List of (prev_prev, prev, current) frame tuples.
-                           Each frame should be BGR numpy array.
+            frames: List of 8 consecutive frames (BGR numpy arrays)
 
         Returns:
-            List of (x, y) ball positions or None for each triplet
+            List of 8 (x, y) ball positions or None for each frame
 
         Example:
-            >>> detector = BallDetector("models/tracknetv4_typeA.pth")
-            >>> triplets = [(frame0, frame1, frame2), (frame1, frame2, frame3)]
-            >>> positions = detector.detect_batch(triplets)
+            >>> detector = BallDetector("models/tracknet_v2.pth")
+            >>> frames = [frame0, frame1, ..., frame7]
+            >>> positions = detector.detect_sequence(frames)
             >>> print(positions)
-            [(120, 340), (125, 345)]
+            [(120, 340), (125, 345), None, ...]
         """
-        if not frame_triplets:
-            return []
+        if len(frames) != self.seq_len:
+            raise ValueError(f"Expected {self.seq_len} frames, got {len(frames)}")
 
-        # Get original frame size from first triplet
-        original_size = (frame_triplets[0][2].shape[1], frame_triplets[0][2].shape[0])
+        # Get original frame size
+        original_size = (frames[0].shape[1], frames[0].shape[0])
 
-        # Preprocess batch
-        batch_tensor = self.preprocess_batch(frame_triplets)
+        # Preprocess sequence
+        batch_tensor = self.preprocess_sequence(frames)
 
         # Forward pass
         with torch.no_grad():
             heatmaps = self.model(batch_tensor)
 
         # Convert to numpy
-        heatmaps_np = heatmaps.cpu().numpy()
+        heatmaps_np = heatmaps.cpu().numpy()[0]  # Remove batch dimension
 
-        # Extract positions
+        # Extract positions for each frame
         positions = []
-        for i in range(len(frame_triplets)):
-            # Use middle heatmap (index 1 of 3) for current frame
-            heatmap = heatmaps_np[i, 1, :, :]
-
+        for frame_idx in range(self.seq_len):
+            heatmap = heatmaps_np[frame_idx, :, :]
             position = self.extract_ball_position(heatmap, original_size)
             positions.append(position)
 
         return positions
 
     def detect_frame(self,
-                    prev_prev_frame: np.ndarray,
-                    prev_frame: np.ndarray,
-                    current_frame: np.ndarray) -> Optional[Tuple[int, int]]:
+                    frames_buffer: List[np.ndarray],
+                    frame_idx: int = -1) -> Optional[Tuple[int, int]]:
         """
-        Detect ball in single frame (convenience method).
+        Detect ball in single frame using sliding window.
 
         Args:
-            prev_prev_frame: Frame at t-2
-            prev_frame: Frame at t-1
-            current_frame: Frame at t
+            frames_buffer: Buffer of at least 8 frames
+            frame_idx: Index of frame to detect ball in (-1 for last frame)
 
         Returns:
             (x, y) ball position or None
+
+        Example:
+            >>> buffer = [f0, f1, f2, f3, f4, f5, f6, f7]
+            >>> position = detector.detect_frame(buffer)  # Detects in f7
         """
-        positions = self.detect_batch([(prev_prev_frame, prev_frame, current_frame)])
-        return positions[0] if positions else None
+        if len(frames_buffer) < self.seq_len:
+            raise ValueError(f"Buffer must have at least {self.seq_len} frames")
+
+        # Get last 8 frames
+        sequence = frames_buffer[-self.seq_len:]
+
+        # Detect in sequence
+        positions = self.detect_sequence(sequence)
+
+        # Return position for requested frame
+        return positions[frame_idx]
+
+    def detect_batch(self,
+                    frame_triplets: List[Tuple[np.ndarray, np.ndarray, np.ndarray]]) -> List[Optional[Tuple[int, int]]]:
+        """
+        Detect ball in batch of frame triplets (compatibility method).
+
+        For compatibility with pipeline expecting 3-frame input.
+        Internally buffers frames to create 8-frame sequences.
+
+        Args:
+            frame_triplets: List of (prev_prev, prev, current) frame tuples
+
+        Returns:
+            List of (x, y) ball positions or None for each triplet
+
+        Note:
+            This is less accurate than detect_sequence() with 8 frames.
+            First few detections may be less reliable.
+        """
+        if not frame_triplets:
+            return []
+
+        # Build frame buffer from triplets
+        all_positions = []
+        frame_buffer = []
+
+        for prev_prev, prev, current in frame_triplets:
+            # Add frames to buffer
+            if len(frame_buffer) == 0:
+                # First triplet - add all 3 frames
+                frame_buffer.extend([prev_prev, prev, current])
+            else:
+                # Subsequent triplets - add only current
+                frame_buffer.append(current)
+
+            # Keep only last 8 frames
+            if len(frame_buffer) > self.seq_len:
+                frame_buffer = frame_buffer[-self.seq_len:]
+
+            # Detect if we have enough frames
+            if len(frame_buffer) >= self.seq_len:
+                position = self.detect_frame(frame_buffer)
+            else:
+                position = None
+
+            all_positions.append(position)
+
+        return all_positions
+
+
+# Backward compatibility exports
+TrackNet = TrackNetV2  # Alias for compatibility

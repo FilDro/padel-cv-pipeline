@@ -32,7 +32,7 @@ class PadelPipeline:
 
     Orchestrates the complete padel computer vision pipeline including:
     - Court calibration and homography computation
-    - Ball detection and tracking with TrackNetV4
+    - Ball detection and tracking with TrackNetV2
     - Player detection and tracking with YOLOv8 + ByteTrack
     - Coordinate transformation to real-world court coordinates
     - Frame annotation and 2D court visualization
@@ -80,12 +80,13 @@ class PadelPipeline:
         print("Initializing pipeline components...")
 
         # Ball detector
-        print("  - Loading ball detector (TrackNetV4)...")
+        print("  - Loading ball detector (TrackNetV2)...")
         self.ball_detector = BallDetector(
             model_path=self.config.ball_detection.model_path,
-            model_type=self.config.ball_detection.model_type,
             device=self.config.processing.device,
-            confidence_threshold=self.config.ball_detection.confidence_threshold
+            confidence_threshold=self.config.ball_detection.confidence_threshold,
+            seq_len=8,  # TrackNetV2 uses 8-frame sequences
+            bg_mode="concat"  # Use background concatenation mode
         )
 
         # Player detector
@@ -173,6 +174,11 @@ class PadelPipeline:
         court_keypoints = self._calibrate_court(frames[0])
         print("Homography matrix computed")
         print(f"Calibration quality: {self.homography.get_calibration_quality()}\n")
+
+        # Step 2.5: Compute background for ball detection
+        print("Step 2.5: Computing background for ball detection...")
+        background = self.ball_detector.compute_background(frames, max_samples=100)
+        print(f"Background computed from {min(100, len(frames))} sampled frames\n")
 
         # Step 3: Process frames
         print("Step 3: Processing frames...")

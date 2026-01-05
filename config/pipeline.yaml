@@ -18,12 +18,13 @@ processing:
   cache_dir: ./data/cache
   save_court_keypoints: true  # Save calibration for reuse
 
-# Ball detection (TrackNetV4)
+# Ball detection (TrackNetV2)
 ball_detection:
-  model_path: ./models/tracknetv4_typeA.pth
-  model_type: TypeA  # TypeA or TypeB (motion fusion strategy)
+  model_path: ./models/tracknet_v2.pth  # Download from padel_analytics Google Drive
   batch_size: 8
   confidence_threshold: 0.5
+  seq_len: 8  # TrackNetV2 uses 8-frame sequences
+  bg_mode: concat  # Background mode: concat, subtract, subtract_concat, or none
   input_size: [288, 512]  # [height, width]
 
 # Player detection (YOLOv8)
