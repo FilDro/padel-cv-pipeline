@@ -15,9 +15,10 @@ class BallDetectionConfig:
     """Configuration for ball detection module."""
 
     model_path: str
-    model_type: str = "TypeA"  # "TypeA" or "TypeB"
     batch_size: int = 8
     confidence_threshold: float = 0.5
+    seq_len: int = 8  # TrackNetV2 sequence length
+    bg_mode: str = "concat"  # Background mode: concat, subtract, subtract_concat, or none
     input_size: Tuple[int, int] = (288, 512)  # (height, width)
     device: str = "cuda"
 
@@ -67,6 +68,7 @@ class VisualizationConfig:
     show_player_boxes: bool = True
     show_player_traces: bool = True
     show_player_labels: bool = True
+    show_ball: bool = True
     show_ball_trajectory: bool = True
     show_court_keypoints: bool = False
     court_2d_canvas_size: Tuple[int, int] = (600, 1200)  # (width, height)
@@ -255,9 +257,9 @@ class PipelineConfig:
         if self.processing.device not in ["cuda", "cpu"]:
             raise ValueError("Device must be 'cuda' or 'cpu'")
 
-        # Check model type
-        if self.ball_detection.model_type not in ["TypeA", "TypeB"]:
-            raise ValueError("Ball detection model_type must be 'TypeA' or 'TypeB'")
+        # Check bg_mode
+        if self.ball_detection.bg_mode not in ["concat", "subtract", "subtract_concat", "none"]:
+            raise ValueError("Ball detection bg_mode must be one of: concat, subtract, subtract_concat, none")
 
         return True
 

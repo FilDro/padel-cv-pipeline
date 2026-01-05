@@ -81,9 +81,7 @@ class PadelAnnotator:
 
         # Initialize supervision annotators
         self.box_annotator = sv.BoxAnnotator(
-            thickness=self.config.player_box_thickness,
-            text_thickness=1,
-            text_scale=0.5
+            thickness=self.config.player_box_thickness
         )
 
         self.trace_annotator = sv.TraceAnnotator(
@@ -91,11 +89,7 @@ class PadelAnnotator:
             trace_length=self.config.player_trace_length
         )
 
-        self.label_annotator = sv.LabelAnnotator(
-            text_thickness=1,
-            text_scale=0.5,
-            text_padding=5
-        )
+        self.label_annotator = sv.LabelAnnotator()
 
     def annotate_frame(self,
                       frame: np.ndarray,

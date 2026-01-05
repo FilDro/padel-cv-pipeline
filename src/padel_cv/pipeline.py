@@ -8,7 +8,7 @@ into a cohesive end-to-end video processing pipeline.
 import cv2
 import numpy as np
 from pathlib import Path
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 import pandas as pd
 from tqdm import tqdm
 import time
@@ -93,20 +93,21 @@ class PadelPipeline:
         print("  - Loading player detector (YOLOv8)...")
         self.player_detector = PlayerDetector(
             model_name=self.config.player_detection.model_name,
-            confidence=self.config.player_detection.confidence_threshold
+            confidence=self.config.player_detection.confidence_threshold,
+            device=self.config.processing.device
         )
 
         # Trackers
         print("  - Initializing trackers...")
         self.ball_tracker = BallTracker(
-            buffer_size=self.config.tracking.ball.buffer_size,
-            interpolate_max_gap=self.config.tracking.ball.interpolate_max_gap
+            buffer_size=self.config.ball_tracking.buffer_size,
+            interpolate_max_gap=self.config.ball_tracking.interpolate_max_gap
         )
 
         self.player_tracker = PlayerTracker(
-            track_activation_threshold=self.config.tracking.player.track_activation_threshold,
-            lost_track_buffer=self.config.tracking.player.lost_track_buffer,
-            minimum_matching_threshold=self.config.tracking.player.minimum_matching_threshold
+            track_activation_threshold=self.config.player_tracking.track_activation_threshold,
+            lost_track_buffer=self.config.player_tracking.lost_track_buffer,
+            minimum_matching_threshold=self.config.player_tracking.minimum_matching_threshold
         )
 
         # Homography
@@ -207,22 +208,22 @@ class PadelPipeline:
         Returns:
             Court keypoints array (12, 2)
         """
-        keypoints_path = Path(self.config.processing.cache_dir) / "court_keypoints.npy"
+        # Initialize calibrator
+        calibrator = CourtCalibrator()
 
-        # Try to load saved keypoints if configured
-        if self.config.processing.save_court_keypoints and keypoints_path.exists():
-            print(f"Loading saved keypoints from {keypoints_path}")
-            calibrator = CourtCalibrator()
-            keypoints = calibrator.load_keypoints(str(keypoints_path))
+        # Try to load saved keypoints if cache path configured
+        keypoints_cache = self.config.court.keypoints_cache_path
+        if keypoints_cache and Path(keypoints_cache).exists():
+            print(f"Loading saved keypoints from {keypoints_cache}")
+            keypoints = calibrator.load_keypoints(keypoints_cache)
         else:
             print("Starting manual calibration...")
             print("Please click on the 12 court keypoints as instructed.")
-            calibrator = CourtCalibrator()
             keypoints = calibrator.calibrate(first_frame)
 
-            # Save keypoints if configured
-            if self.config.processing.save_court_keypoints:
-                calibrator.save_keypoints(keypoints, str(keypoints_path))
+            # Save keypoints if cache path configured
+            if keypoints_cache:
+                calibrator.save_keypoints(keypoints, keypoints_cache)
 
         # Compute homography
         self.homography.compute_homography(keypoints)

@@ -2,7 +2,7 @@
 Padel CV Pipeline - Phase 1 MVP
 
 A comprehensive computer vision pipeline for padel match analysis including:
-- Ball detection and tracking (TrackNetV4)
+- Ball detection and tracking (TrackNetV2)
 - Player detection and tracking (YOLOv8 + ByteTrack)
 - Court calibration and homography transformation
 - Frame annotation and 2D court visualization
@@ -34,7 +34,7 @@ __author__ = "Padel CV Team"
 from .pipeline import PadelPipeline
 
 # Detection
-from .detection.ball_detector import BallDetector, TrackNetV4
+from .detection.ball_detector import BallDetector, TrackNetV2
 from .detection.player_detector import PlayerDetector, PlayerDetectorWithFiltering
 from .detection.court_detector import CourtCalibrator
 
@@ -61,7 +61,7 @@ __all__ = [
 
     # Detection
     'BallDetector',
-    'TrackNetV4',
+    'TrackNetV2',
     'PlayerDetector',
     'PlayerDetectorWithFiltering',
     'CourtCalibrator',
