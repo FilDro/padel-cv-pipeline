@@ -10,17 +10,47 @@ TrackNetV4 is used for precise ball tracking in video frames.
 
 **Download Options:**
 
-**Option A: Pre-trained Weights**
-1. Visit the TrackNetV4 repository: https://github.com/Chang-Chia-Chi/TrackNetV4
-2. Download pre-trained weights for Type A or Type B model
-3. Place the file in this directory:
+**Option A: Official TrackNetV4 Pre-trained Weights**
+1. Visit the official TrackNetV4 repository: https://github.com/TrackNetV4/TrackNetV4
+2. Check `docs/RESULT.md` for download links to pre-trained weights
+3. Download Type A or Type B model checkpoint
+4. Place the file in this directory:
    - `models/tracknetv4_typeA.pth` (recommended)
    - or `models/tracknetv4_typeB.pth`
 
-**Option B: Train from Scratch**
+**Note:** TrackNetV4 is very new (ICASSP 2025). If weights are not yet publicly available, see alternatives below.
+
+**Option B: Use TrackNetV2/V3 Weights (Temporary Alternative)**
+
+If TrackNetV4 weights are not available yet, you can use earlier versions:
+
+1. **TrackNetV3**: https://github.com/alenzenx/TrackNetV3
+   - Works with badminton/tennis, may work for padel
+   - Download pretrained weights from releases
+
+2. **TrackNetV2**: Various implementations available
+   - Search for pretrained tennis ball tracking weights
+   - May require model architecture adjustments
+
+**Note:** Our implementation is TrackNetV4-specific. Using V2/V3 weights would require modifying `src/padel_cv/detection/ball_detector.py` to match their architecture.
+
+**Option C: Contact TrackNetV4 Authors**
+
+TrackNetV4 is a 2024 research project (ICASSP 2025):
+- Paper: https://arxiv.org/abs/2409.14543
+- Project page: https://tracknetv4.github.io/
+- Try opening a GitHub issue requesting pretrained weights
+- Or contact authors directly through the paper
+
+**Option D: Train from Scratch**
 1. Prepare a dataset of padel videos with ball annotations
-2. Follow TrackNetV4 training instructions
+2. Follow TrackNetV4 training instructions from the official repo
 3. Save trained weights to `models/tracknetv4_typeA.pth`
+
+**Option E: Request Dataset Access and Train**
+1. Request access to the TrackNetV4 dataset via their OneDrive form
+2. Train the model using the provided training scripts
+3. This gives you the most accurate model for your specific use case
 
 **Model Details:**
 - Architecture: 24-layer CNN with motion attention
