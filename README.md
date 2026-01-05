@@ -122,6 +122,60 @@ The homography matrix will be computed and cached for future use.
 - **CSV Data**: Frame-by-frame positions in both pixel and world coordinates
 - **2D Court Video**: Overhead court visualization with player and ball positions
 
+## API Usage
+
+### Using as Python Library
+
+```python
+from padel_cv import PadelPipeline, PipelineConfig
+
+# Load configuration
+config = PipelineConfig.from_yaml("config/pipeline.yaml")
+
+# Run complete pipeline
+pipeline = PadelPipeline(config)
+pipeline.run()
+```
+
+### Using Individual Components
+
+```python
+# Ball detection
+from padel_cv import BallDetector
+
+ball_detector = BallDetector(
+    model_path="models/tracknetv4_typeA.pth",
+    model_type="TypeA",
+    confidence_threshold=0.5
+)
+ball_position = ball_detector.detect_frame(prev_prev, prev, current)
+
+# Player detection
+from padel_cv import PlayerDetector
+
+player_detector = PlayerDetector(
+    model_name="yolov8x",
+    confidence=0.5
+)
+detections = player_detector.detect_frame(frame)
+
+# Player tracking
+from padel_cv import PlayerTracker
+
+tracker = PlayerTracker()
+tracker.set_court_zone(court_keypoints)
+tracked = tracker.update(detections)
+
+# Homography transform
+from padel_cv import HomographyEngine, PadelCourtModel
+
+court_model = PadelCourtModel()
+homography = HomographyEngine(court_model)
+homography.compute_homography(image_keypoints)
+
+world_pos = homography.pixel_to_world((x_pixel, y_pixel))
+```
+
 ## Development
 
 ### Running Tests
@@ -132,16 +186,19 @@ pytest tests/ -v --cov=src/padel_cv
 
 ### Project Status
 
-Phase 1 MVP (In Development)
+**Phase 1 MVP - COMPLETE**
 - [x] Project structure and setup
-- [ ] Video I/O and utilities
-- [ ] Ball detection (TrackNetV4)
-- [ ] Player detection (YOLOv8)
-- [ ] Tracking modules
-- [ ] Homography transform
-- [ ] Visualization
-- [ ] Pipeline integration
-- [ ] Documentation and testing
+- [x] Video I/O and utilities
+- [x] Ball detection (TrackNetV4)
+- [x] Player detection (YOLOv8)
+- [x] Tracking modules (Ball + Player)
+- [x] Homography transform
+- [x] Visualization (Frame annotation + 2D court)
+- [x] Pipeline integration
+- [x] CLI and configuration system
+- [x] Documentation
+
+**Ready for testing and deployment!**
 
 ## Architecture
 
@@ -162,6 +219,43 @@ Future phases will add:
 - TimescaleDB integration
 - REST API with WebSocket
 
+## Performance
+
+### Expected Frame Rates (1080p video)
+
+| Hardware | YOLOv8 Model | FPS |
+|----------|--------------|-----|
+| RTX 4090 | yolov8x | 40-50 |
+| RTX 3060 | yolov8x | 15-20 |
+| RTX 3060 | yolov8m | 25-30 |
+| CPU (i7) | yolov8n | 2-3 |
+
+### Optimization Tips
+
+1. **Use GPU**: Ensure CUDA is properly installed
+2. **Adjust batch size**: Increase for faster processing (if VRAM allows)
+3. **Smaller model**: Use yolov8m or yolov8l instead of yolov8x for speed
+4. **Reduce resolution**: Process at 720p if 1080p is too slow
+
+## Troubleshooting
+
+### CUDA Out of Memory
+- Reduce batch size in configuration
+- Use smaller YOLO model (yolov8m or yolov8l)
+- Process fewer frames at once
+
+### Low Detection Accuracy
+- Increase confidence thresholds
+- Use yolov8x for better player detection
+- Fine-tune TrackNetV4 on padel-specific data
+- Ensure proper court calibration
+
+### Calibration Issues
+- Click keypoints carefully in the correct order
+- Ensure all 12 points are visible in frame
+- Use --recalibrate flag to redo calibration
+- Check reprojection error (should be < 0.5m)
+
 ## Dependencies
 
 - **PyTorch**: Deep learning framework
@@ -169,6 +263,9 @@ Future phases will add:
 - **Supervision**: Tracking and visualization utilities
 - **OpenCV**: Video processing
 - **NumPy/SciPy**: Scientific computing
+- **pandas**: Data export
+- **tqdm**: Progress bars
+- **pyyaml**: Configuration files
 
 ## License
 

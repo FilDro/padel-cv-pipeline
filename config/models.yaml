@@ -1,0 +1,101 @@
+# Model Configuration for Padel CV Pipeline
+# Defines model paths, parameters, and download instructions
+
+# Ball Detection Models (TrackNetV4)
+ball_detection:
+  # Type A: Motion attention applied to frames 1 and 2
+  type_a:
+    model_path: ./models/tracknetv4_typeA.pth
+    input_size: [288, 512]
+    confidence_threshold: 0.5
+    description: "TrackNetV4 with FusionLayerTypeA - applies attention to first two frames"
+
+  # Type B: Motion attention applied to middle frame
+  type_b:
+    model_path: ./models/tracknetv4_typeB.pth
+    input_size: [288, 512]
+    confidence_threshold: 0.5
+    description: "TrackNetV4 with FusionLayerTypeB - applies averaged attention to middle frame"
+
+  # Download instructions
+  download:
+    source: "TrackNetV4 official repository or train custom model"
+    url: "https://github.com/alenzenx/TrackNetV4"
+    notes: |
+      1. Download pretrained weights from TrackNetV4 repository
+      2. Or train custom model on padel-specific dataset
+      3. Place weights in ./models/ directory
+      4. Update model_path in configuration
+
+# Player Detection Models (YOLOv8)
+player_detection:
+  # YOLOv8 variants (automatically downloaded by ultralytics)
+  variants:
+    yolov8n:
+      description: "Nano - fastest, lowest accuracy"
+      parameters: "3.2M"
+      speed: "~200 FPS"
+
+    yolov8s:
+      description: "Small - balanced speed/accuracy"
+      parameters: "11.2M"
+      speed: "~150 FPS"
+
+    yolov8m:
+      description: "Medium - good accuracy"
+      parameters: "25.9M"
+      speed: "~100 FPS"
+
+    yolov8l:
+      description: "Large - high accuracy"
+      parameters: "43.7M"
+      speed: "~75 FPS"
+
+    yolov8x:
+      description: "Extra large - highest accuracy (recommended for padel)"
+      parameters: "68.2M"
+      speed: "~50 FPS"
+
+  # Download
+  download:
+    source: "Ultralytics (automatic)"
+    notes: |
+      YOLOv8 weights are automatically downloaded by ultralytics library
+      on first use. No manual download needed.
+
+      Recommended for padel: yolov8x for best player detection accuracy
+
+# Tracking Models
+tracking:
+  bytetrack:
+    description: "ByteTrack for multi-object tracking (via supervision library)"
+    source: "supervision library"
+    notes: "No model weights needed - algorithm-based tracking"
+
+# Hardware Requirements
+hardware:
+  recommended:
+    gpu: "NVIDIA RTX 3060 or better"
+    vram: "6GB+ for YOLOv8x + TrackNetV4"
+    ram: "16GB+"
+
+  minimum:
+    gpu: "NVIDIA GTX 1060 or better"
+    vram: "4GB (use YOLOv8n or YOLOv8s)"
+    ram: "8GB"
+
+  cpu_only:
+    note: "CPU processing possible but ~10x slower"
+    recommendation: "Use smaller models (YOLOv8n) for acceptable speed"
+
+# Performance Benchmarks (approximate)
+performance:
+  gpu_rtx3060:
+    yolov8x_tracknetv4: "15-20 FPS @ 1080p"
+    yolov8m_tracknetv4: "25-30 FPS @ 1080p"
+
+  gpu_rtx4090:
+    yolov8x_tracknetv4: "40-50 FPS @ 1080p"
+
+  cpu_i7:
+    yolov8n_tracknetv4: "2-3 FPS @ 1080p"

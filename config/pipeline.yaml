@@ -1,0 +1,77 @@
+# Padel CV Pipeline Configuration
+# Phase 1 MVP - Complete Configuration Template
+
+# Input video settings
+input:
+  video_path: ./data/input/match.mp4
+  max_frames: null  # Process all frames (or set number like 100 for testing)
+
+# Output paths
+output:
+  video_path: ./data/output/annotated_match.mp4
+  csv_path: ./data/output/tracking_data.csv
+  court_2d_video: ./data/output/court_2d.mp4
+
+# Processing configuration
+processing:
+  device: cuda  # cuda or cpu
+  cache_dir: ./data/cache
+  save_court_keypoints: true  # Save calibration for reuse
+
+# Ball detection (TrackNetV4)
+ball_detection:
+  model_path: ./models/tracknetv4_typeA.pth
+  model_type: TypeA  # TypeA or TypeB (motion fusion strategy)
+  batch_size: 8
+  confidence_threshold: 0.5
+  input_size: [288, 512]  # [height, width]
+
+# Player detection (YOLOv8)
+player_detection:
+  model_name: yolov8x  # Options: yolov8n, yolov8s, yolov8m, yolov8l, yolov8x
+  confidence_threshold: 0.5
+  batch_size: 16
+
+# Tracking configuration
+tracking:
+  # Ball tracking
+  ball:
+    buffer_size: 30  # Trajectory history length
+    interpolate_max_gap: 10  # Max frames to interpolate missing detections
+    min_history: 3  # Minimum trajectory for interpolation
+
+  # Player tracking (ByteTrack)
+  player:
+    track_activation_threshold: 0.25  # Confidence to activate track
+    lost_track_buffer: 30  # Frames to keep track alive after loss
+    minimum_matching_threshold: 0.8  # IOU threshold for matching
+    minimum_consecutive_frames: 3  # Frames before confirming track
+
+# Court model
+court:
+  width_meters: 10.0  # Standard padel court width
+  length_meters: 20.0  # Standard padel court length
+  service_box_length: 6.95  # Service box depth
+
+# Visualization settings
+visualization:
+  # Player visualization
+  show_player_boxes: true
+  show_player_labels: true
+  show_player_traces: true
+
+  # Ball visualization
+  show_ball: true
+  show_ball_trajectory: true
+  ball_trajectory_length: 15  # Number of recent positions to show
+
+  # Court overlay
+  show_court_keypoints: false  # Show calibration points
+  show_court_lines: false  # Show court lines on video
+
+  # Statistics overlay
+  show_frame_number: true
+  show_detection_stats: true
+
+  # 2D court visualization
+  court_2d_canvas_size: [600, 1200]  # [width, height] in pixels
