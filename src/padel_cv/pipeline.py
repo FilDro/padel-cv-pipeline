@@ -389,7 +389,7 @@ class PadelPipeline:
         """
         # Get ball trajectory
         ball_trajectory = self.ball_tracker.get_trajectory(
-            num_frames=self.config.visualization.ball_trajectory_length
+            num_frames=self.config.visualization.trajectory_length
         )
 
         # Prepare statistics
@@ -485,9 +485,18 @@ class PadelPipeline:
         self._save_video(annotated_frames, self.config.output.video_path, video_info)
 
         # Save 2D court video if configured
-        if self.config.output.court_2d_video:
+        if self.config.output.court_2d_video and court_2d_frames:
             print(f"  - Saving 2D court video to {self.config.output.court_2d_video}")
-            self._save_video(court_2d_frames, self.config.output.court_2d_video, video_info)
+            # Create video info for 2D court (different dimensions)
+            court_2d_height, court_2d_width = court_2d_frames[0].shape[:2]
+            import supervision as sv
+            court_2d_video_info = sv.VideoInfo(
+                width=court_2d_width,
+                height=court_2d_height,
+                fps=video_info.fps,
+                total_frames=len(court_2d_frames)
+            )
+            self._save_video(court_2d_frames, self.config.output.court_2d_video, court_2d_video_info)
 
         # Save CSV data
         print(f"  - Saving tracking data to {self.config.output.csv_path}")

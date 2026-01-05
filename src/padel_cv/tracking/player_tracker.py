@@ -77,13 +77,10 @@ class PlayerTracker:
             raise ValueError("Need at least 4 keypoints to define court zone")
 
         # Use first 4 corners to create polygon (clockwise or counter-clockwise)
-        polygon = keypoints[:4].astype(np.float32)
+        polygon = keypoints[:4].astype(np.int64)
 
         # Create polygon zone
-        self.court_zone = sv.PolygonZone(
-            polygon=polygon,
-            frame_resolution_wh=None  # Will be inferred from detections
-        )
+        self.court_zone = sv.PolygonZone(polygon=polygon)
 
     def update(self, detections: sv.Detections) -> sv.Detections:
         """
