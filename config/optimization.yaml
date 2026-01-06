@@ -1,0 +1,70 @@
+# Post-Processing Optimization Configuration
+
+# Input/Output
+input:
+  csv_path: ./data/output/tracking_data.csv
+
+output:
+  csv_path: ./data/output/tracking_data_optimized.csv
+  report_path: ./data/output/optimization_report.md
+  visualizations_dir: ./data/output/visualizations/optimized/
+  preserve_original: true
+
+# Track Consolidation Parameters
+consolidation:
+  # Spatial clustering
+  quadrant_split_x: 5.0      # meters (left/right split)
+  quadrant_split_y: 10.0     # meters (top/bottom split)
+  quadrant_tolerance: 0.5    # meters (boundary buffer)
+
+  # Temporal gap analysis
+  max_time_gap_frames: 30    # ~1 second at 30fps
+  max_spatial_gap_meters: 3.0
+
+  # Velocity continuity
+  check_velocity_continuity: true
+  max_velocity_change_mps: 5.0
+
+  # Filtering
+  min_track_duration_frames: 10
+  expected_player_count: 4
+
+# Trajectory Smoothing (Optional)
+smoothing:
+  enabled: true
+  method: "moving_average"  # or "gaussian", "kalman"
+
+  moving_average:
+    window_size: 5          # frames
+
+  gaussian:
+    sigma: 2.0              # standard deviation
+
+  kalman:
+    process_noise: 0.1      # Q (system uncertainty)
+    measurement_noise: 0.5  # R (sensor uncertainty)
+
+# Gap Interpolation (Optional)
+interpolation:
+  enabled: true
+  max_gap_frames: 10        # only interpolate gaps ≤ 10 frames
+  method: "linear"          # or "quadratic", "cubic"
+
+# Outlier Detection
+outlier_detection:
+  enabled: true
+  max_velocity_mps: 10.0           # padel players rarely exceed this
+  max_acceleration_mps2: 20.0      # sudden direction changes
+  enforce_court_boundaries: true   # flag positions outside 10m×20m
+  boundary_tolerance_meters: 1.0   # allow slight out-of-bounds
+
+# Validation
+validation:
+  check_player_count: true
+  check_teleportation: true         # detect impossible frame-to-frame jumps
+  max_frame_displacement_meters: 2.0
+  min_track_coverage_percent: 70.0  # each player should cover ≥70% of frames
+
+  # Report generation
+  generate_comparison_plots: true
+  generate_heatmaps: true
