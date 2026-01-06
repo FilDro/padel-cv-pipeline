@@ -57,6 +57,15 @@ data/cache/*
 !data/output/.gitkeep
 !data/cache/.gitkeep
 
+# Video files (anywhere in project)
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.flv
+*.wmv
+*.webm
+
 # Test outputs
 tests/output/
 .pytest_cache/
