@@ -45,6 +45,10 @@ models/*.onnx
 models/*.weights
 !models/README.md
 
+# YOLOv8 weights (anywhere in project)
+*.pt
+yolov8*.pt
+
 # Data
 data/input/*
 data/output/*
